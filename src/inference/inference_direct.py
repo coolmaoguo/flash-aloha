@@ -60,7 +60,6 @@ from hardware.safe_exit import ARXDamping, damping_exit
 from recording.pedal_keys import GO_KEY as PEDAL_GO_KEY, REJECT_KEY as PEDAL_RESET_KEY
 
 import cv2, socket, threading, multiprocessing
-from getkey import getkey  # for keystroke capture without stdout echo
 from policy.model_util import make_policy
 
 import sys
@@ -71,10 +70,6 @@ except ImportError:  # Offline machines; ARX execution reports the missing SDK.
     arx5 = None
 
 import subprocess
-
-# Rerun visualization imports
-import rerun as rr
-from visualization.rerun_utils import load_dual_arm_calibration, log_robot_model, log_robot_model_with_transform, parse_urdf
 
 ####===================CONFIGURATION===================####
 # Deployment and debugging configuration
@@ -799,6 +794,9 @@ def setup_cameras_and_robot(is_double_arm=False, camera_side='left', use_camera_
 
 def setup_rerun_visualization(is_double_arm=False):
     """Initialize rerun visualization if requested."""
+    import rerun as rr
+    from visualization.rerun_utils import log_robot_model, parse_urdf
+
     rr.init("Robot Control", spawn=True)
     # Parse URDF and log robot model
     if os.path.exists(urdf_path):
@@ -1366,6 +1364,8 @@ def save_rollout_episode(dataset_dir, episode_idx, image_lists, position_list,
 
 def prompt_success_failure():
     """Prompt user to mark episode as success or failure."""
+    from getkey import getkey
+
     print("\n" + "="*50)
     print("Episode complete. Mark as:")
     print("  [s] Success")
@@ -1393,6 +1393,8 @@ def prompt_success_failure():
 
 def prompt_keep_discard():
     """Prompt user to keep or discard a non-eval rollout."""
+    from getkey import getkey
+
     print("\n" + "="*50)
     print("Episode complete. Save rollout?")
     print("  [k] Keep")
@@ -1543,6 +1545,8 @@ def iter_available_camera_images(image_dict, camera_names):
 
 
 def log_rerun_camera_images(image_dict, camera_names):
+    import rerun as rr
+
     for cam_name, image in iter_available_camera_images(image_dict, camera_names):
         rerun_name = CAMERA_RERUN_NAMES.get(cam_name, cam_name.replace('video_', ''))
         rgb_image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
@@ -2052,6 +2056,12 @@ def eval_bc(config, ckpt_name, save_episode=False, num_rollouts=50, task_config=
             rtc_prefix_steps=0, fast_inference=False, timing=False, timing_interval=500):
     global continue_flag, pause_flag, exit_requested, reset_ready_requested, dagger_state, EXECUTION_DT
     global lookahead_tuner
+    from getkey import getkey
+
+    if use_rerun:
+        import rerun as rr
+        from visualization.rerun_utils import log_robot_model, parse_urdf
+
     check_inference_camera_settings(config)
     if record_rollout and record_dagger_corrections:
         raise ValueError('Use inference_remote for simultaneous rollout and DAgger raw recording')
@@ -2371,7 +2381,8 @@ def eval_bc(config, ckpt_name, save_episode=False, num_rollouts=50, task_config=
     # Initialize commandline input thread flag
     commandline_thread_started = False
 
-    links, joints = parse_urdf(urdf_path)
+    if use_rerun:
+        links, joints = parse_urdf(urdf_path)
     
     # Initialize temporal aggregation variables
     if temporal_agg:
@@ -3326,6 +3337,8 @@ def main_eval(args):
             )
 
 def commandline_input():
+    from getkey import getkey
+
     global continue_flag, pause_flag, exit_requested, reset_ready_requested, dagger_state
     global dagger_command_enabled, dagger_prompt_active, dagger_prompt_key_queue
     # Wait a moment to allow initial getkey to complete
