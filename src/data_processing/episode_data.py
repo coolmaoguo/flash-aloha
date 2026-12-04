@@ -27,7 +27,7 @@ def read_json(path):
 
 
 def is_episode(path):
-    return (Path(path) / 'control.zarr').is_dir() or (Path(path) / 'episode.json').is_file()
+    return (Path(path) / 'nfs_episode.json').is_file() or (Path(path) / 'control.zarr').is_dir() or (Path(path) / 'episode.json').is_file()
 
 
 def resolve_episode_directory(directory):
@@ -47,6 +47,10 @@ def find_episodes(directory, skip_mirrored_data=False):
     episodes = []
     sources = set()
     for parent, dirs, files in os.walk(root):
+        if 'nfs_episode.json' in files:
+            episodes.append(str(Path(parent)))
+            dirs[:] = []
+            continue
         has_control = 'control.zarr' in dirs
         published = 'episode.json' in files
         if has_control or published:
@@ -437,7 +441,7 @@ def clear_episode_cache():
 
 
 def _fingerprint(path):
-    names = ('manifest.json', 'alignment_report.json', 'edits.json', 'review.json',
+    names = ('nfs_episode.json', 'arrays.npz', 'manifest.json', 'alignment_report.json', 'edits.json', 'review.json',
              'task_metadata.json', 'task_manifest.json', 'collection_labels.jsonl',
              'episode.json', '.zattrs', '.annotation_revision')
     result = tuple((name, (path/name).stat().st_mtime_ns) for name in names if (path/name).exists())
@@ -464,7 +468,12 @@ def open_episode(path):
     if cached is None or cached[0] != signature:
         if cached is not None:
             cached[1].close()
-        _cache[key] = (signature, Episode(path))
+        if (path/'nfs_episode.json').is_file():
+            from data_processing.nfs_episode import NfsEpisode
+            episode = NfsEpisode(path)
+        else:
+            episode = Episode(path)
+        _cache[key] = (signature, episode)
     _cache.move_to_end(key)
     while len(_cache) > capacity:
         _, (_, old) = _cache.popitem(last=False)

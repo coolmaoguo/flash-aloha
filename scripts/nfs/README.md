@@ -1,0 +1,18 @@
+# NFS 双 Franka 离线读取验收
+
+从项目根目录运行以下命令，使用项目的 Python 环境。输入清单为 releases/v2，项目指令来自同版 tasks.json。转换器要求 reviews/v1.jsonl 对该 UUID 有明确的成功候选记录。
+
+```bash
+R="$PWD"
+P="$R/runtime/flash-venv/bin/python"
+CODE="$R/code/flash-aloha"
+export PYTHONPATH="$CODE/src"
+UID_NFS=ffc063b96c9a49b183ae7c50ffbbd7df
+# 首次导出；已生成时从下一行的读取验收继续。
+"$P" "$CODE/scripts/nfs/prepare_episode.py" "$R" "$UID_NFS" "$R/derived/flash-joint-v1"
+"$P" "$CODE/scripts/nfs/smoke_flow.py" "$R/derived/flash-joint-v1/$UID_NFS"
+```
+
+每侧的输入依次为 7 个实测关节角（rad）和实测夹爪宽度（m），输出依次为 7 个控制器接受的绝对 IK 关节目标（rad）和夹爪闭合命令（0 开、1 合）。先左后右。按原始人控标记及关节、夹爪、相机有效性选行，保留源行号及时间戳。无效段、控制 epoch 变化或超过 1.5 个采样周期的间隔打断窗口。保留小车自行运动期间的有效观察。
+
+样本保留三个视角的原始 JPEG、序号和时间戳。训练时使用 Flash ALOHA 的图像预处理。读取器从同一行起取绝对动作，40 步约为 1.33 秒。任务文本保存在回合元数据；原生双臂 Flow 由图像和状态条件化。smoke_flow.py 使用已审核回合的拾车窗口和结尾窗口，反归一化比对原始动作、检查末端 padding，并在小模型上检查梯度。单回合统计量仅用于验收。正式配方应按回合划分训练与验证、仅在训练集计算统计量，并确定训练和部署共用的控制周期与动作定义。
