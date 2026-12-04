@@ -11,7 +11,7 @@ from policy.training_utils import EpisodicDataset
 
 
 def load_release(release, *, width=160, height=96, horizon=40):
-    """Return the train and validation datasets plus training-only statistics."""
+    """Return train, optional validation (None for train-only releases), and stats."""
     release = Path(release)
     report = json.loads((release / "verification.json").read_text())
     with np.load(release / "normalization.npz", allow_pickle=False) as packed:
@@ -19,7 +19,9 @@ def load_release(release, *, width=160, height=96, horizon=40):
     stats["robot_contract"] = report["robot"]
     seen = set()
     datasets = {}
-    for split in ("train", "val"):
+    if set(report["split"]) not in ({"train"}, {"train", "val"}):
+        raise ValueError("Unsupported release split")
+    for split in report["split"]:
         rows = [
             json.loads(line)
             for line in (release / f"{split}.jsonl").read_text().splitlines()
@@ -49,7 +51,7 @@ def load_release(release, *, width=160, height=96, horizon=40):
             horizon, "Flow", width=width, height=height, observation_name=["qpos"],
         )
         datasets[split] = Subset(dataset, range(int(dataset.cumulative_len[-1])))
-    return datasets["train"], datasets["val"], stats
+    return datasets["train"], datasets.get("val"), stats
 
 
 if __name__ == "__main__":
@@ -57,5 +59,7 @@ if __name__ == "__main__":
     parser.add_argument("release", type=Path)
     train, val, _ = load_release(parser.parse_args().release)
     for split, data in (("train", train), ("val", val)):
+        if data is None:
+            continue
         batch = next(iter(DataLoader(data, batch_size=2)))
         print(split, len(data), [tuple(t.shape) for t in batch])
