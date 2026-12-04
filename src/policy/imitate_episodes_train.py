@@ -732,11 +732,16 @@ def train_bc(train_dataloader, val_dataloader, config, stats=None):
         # backward
         loss = forward_dict['loss']
         stdout_every = config.get('stdout_log_every', 0)
-        if stdout_every and (step % stdout_every == 0 or step == num_steps) and _is_main_process():
-            sampled_loss = loss.detach().item()
+        if stdout_every and (step % stdout_every == 0 or step == num_steps):
+            reported_loss = loss.detach().float().clone()
+            if dist.is_initialized():
+                dist.all_reduce(reported_loss)
+                reported_loss /= dist.get_world_size()
+            sampled_loss = reported_loss.item()
             if not np.isfinite(sampled_loss):
                 raise FloatingPointError(f'Non-finite training loss at step {step}: {sampled_loss}')
-            print(f'update={step + step_offset + 1} loss={sampled_loss:.6f}', flush=True)
+            if _is_main_process():
+                print(f'update={step + step_offset + 1} loss={sampled_loss:.6f}', flush=True)
         loss.backward()
         optimizer.step()
         lr_scheduler.step()
@@ -822,6 +827,8 @@ def cuda_prefetch(batches):
 def repeater(data_loader):
     epoch = 0
     for loader in repeat(data_loader):
+        if isinstance(getattr(loader, "sampler", None), torch.utils.data.DistributedSampler):
+            loader.sampler.set_epoch(epoch)
         for data in loader:
             yield data
         print(f'Epoch {epoch} done')

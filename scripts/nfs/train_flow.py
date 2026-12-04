@@ -1,4 +1,4 @@
-"""Single-device Flash ALOHA Flow training on the frozen NFS FR3 release."""
+"""Flash ALOHA Flow training on the frozen NFS FR3 release."""
 
 import argparse
 import hashlib
@@ -9,7 +9,8 @@ from pathlib import Path
 import pickle
 
 import torch
-from torch.utils.data import DataLoader
+import torch.distributed as dist
+from torch.utils.data import DataLoader, DistributedSampler
 import yaml
 
 from load_release import load_release
@@ -35,6 +36,13 @@ def main():
     args = parser.parse_args()
     if min(args.updates, args.batch_size) < 1 or args.workers < 0:
         parser.error("updates and batch-size must be positive and workers nonnegative")
+    world = int(os.environ.get("WORLD_SIZE", "1"))
+    if args.batch_size % world:
+        parser.error("Global batch size must divide evenly across devices")
+    rank = int(os.environ.get("RANK", "0"))
+    if world > 1:
+        torch.cuda.set_device(int(os.environ["LOCAL_RANK"]))
+        dist.init_process_group("nccl")
     if args.output.exists():
         parser.error("Choose a new output directory for this training run")
     release = args.release.resolve()
@@ -55,6 +63,9 @@ def main():
         if hashlib.sha256((release / name).read_bytes()).hexdigest() != digest:
             raise ValueError(f"Release checksum mismatch: {name}")
     horizon, width, height = 40, 160, 96
+    # Build shared preprocessing entries once before other ranks open them.
+    if world > 1 and rank != 0:
+        dist.barrier()
     train, val, stats = load_release(
         release,
         horizon=horizon,
@@ -64,6 +75,8 @@ def main():
         frame_store_dir=PROJECT / "runtime/flow-frame-store",
         frame_store_workers=4,
     )
+    if world > 1 and rank == 0:
+        dist.barrier()
     if val is not None or any(
         stats[k].shape != (16,)
         for k in ("qpos_mean", "action_mean", "qpos_std", "action_std")
@@ -71,14 +84,16 @@ def main():
         raise ValueError(
             "Expected training only and 16-dimensional state and action statistics"
         )
+    sampler = DistributedSampler(train, shuffle=True, seed=1) if world > 1 else None
     loader = DataLoader(
         train,
-        batch_size=args.batch_size,
-        shuffle=True,
+        batch_size=args.batch_size // world,
+        sampler=sampler,
+        shuffle=sampler is None,
         num_workers=args.workers,
         persistent_workers=args.workers > 0,
         pin_memory=True,
-        generator=torch.Generator().manual_seed(1),
+        generator=torch.Generator().manual_seed(1 + rank),
     )
     policy = dict(
         backbone=model["backbone"],
@@ -126,22 +141,28 @@ def main():
         action_command_style="absolute",
         release=str(release),
         batch_size=args.batch_size,
+        world_size=world,
+        per_device_batch_size=args.batch_size // world,
         updates=args.updates,
         train_population=report["split"]["train"],
         release_sha256=hashlib.sha256(
             (release / "SHA256SUMS").read_bytes()
         ).hexdigest(),
     )
-    args.output.mkdir(parents=True, exist_ok=False)
-    for name, obj in [("config.pkl", config), ("dataset_stats.pkl", stats)]:
-        with (args.output / name).open("wb") as f:
-            pickle.dump(obj, f)
-    (args.output / "training.json").write_text(json.dumps(config, indent=2))
-    print(
-        f"Flow | {release} | {len(train)} rows | {report['split']['train']['episodes']} episodes | validation off",
-        flush=True,
-    )
+    if rank == 0:
+        args.output.mkdir(parents=True, exist_ok=False)
+        for name, obj in [("config.pkl", config), ("dataset_stats.pkl", stats)]:
+            with (args.output / name).open("wb") as f:
+                pickle.dump(obj, f)
+        (args.output / "training.json").write_text(json.dumps(config, indent=2))
+        print(
+            f"Flow | {release} | {len(train)} rows | {report['split']['train']['episodes']} episodes | validation off",
+            flush=True,
+        )
     train_bc(loader, None, config, stats)
+    if world > 1:
+        dist.barrier()
+        dist.destroy_process_group()
 
 
 if __name__ == "__main__":
