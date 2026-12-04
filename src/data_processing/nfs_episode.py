@@ -6,12 +6,17 @@ from data_processing.episode_data import Group
 
 
 class Jpegs:
-    def __init__(self, data, name):
+    def __init__(self, path, data, name):
         self.indices = data[name + "_index"]
         self.offsets = data[name + "_offsets"]
-        self.payload = data[name + "_jpeg"]
+        self.path = path
+        self.key = name + "_jpeg"
+        self.payload = None
 
     def __getitem__(self, row):
+        if self.payload is None:
+            with np.load(self.path, allow_pickle=False) as packed:
+                self.payload = packed[self.key]
         index = self.indices[row]
         start, stop = self.offsets[index : index + 2]
         return self.payload[start:stop]
@@ -37,7 +42,9 @@ class NfsEpisode(Group):
                 "observation_timestamps": data["ns"] * 1e-9,
             }
             for name in meta["camera_names"]:
-                fields["observations/images/" + name] = Jpegs(data, name)
+                fields["observations/images/" + name] = Jpegs(
+                    path / "arrays.npz", data, name
+                )
         super().__init__(fields)
 
     def close(self):

@@ -11,7 +11,7 @@ LeRobot U-Net/visual backbone. Both support training-time RTC prefix conditionin
 and optional image/proprioceptive masking. The remote client can also execute an
 OpenPI server's policy (for example Pi0.5); see `docs/image_preprocessing.md`.
 
-For offline training data from dual Franka FR3 arms, see the [NFS release loader](scripts/nfs/README.md).
+For dual Franka FR3 offline Flow training on a frozen NAS release, see the [FR3 training entry point](scripts/nfs/README.md#正式训练).
 
 ## Quick start
 

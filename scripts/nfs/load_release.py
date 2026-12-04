@@ -10,7 +10,16 @@ from torch.utils.data import DataLoader, Subset
 from policy.training_utils import EpisodicDataset
 
 
-def load_release(release, *, width=160, height=96, horizon=40):
+def load_release(
+    release,
+    *,
+    width=160,
+    height=96,
+    horizon=40,
+    data_aug=False,
+    frame_store_dir=None,
+    frame_store_workers=None,
+):
     """Return train, optional validation (None for train-only releases), and stats."""
     release = Path(release)
     report = json.loads((release / "verification.json").read_text())
@@ -44,11 +53,26 @@ def load_release(release, *, width=160, height=96, horizon=40):
             seen.add(uid)
             paths.append(str(path))
             lengths.append(meta["selected_rows"])
-        if len(rows) != report["split"][split]["episodes"] or sum(lengths) != report["split"][split]["rows"]:
+        if (
+            len(rows) != report["split"][split]["episodes"]
+            or sum(lengths) != report["split"][split]["rows"]
+        ):
             raise ValueError(f"Episode or row count mismatch in {split}")
         dataset = EpisodicDataset(
-            None, paths, report["views"], stats, list(range(len(paths))), lengths,
-            horizon, "Flow", width=width, height=height, observation_name=["qpos"],
+            None,
+            paths,
+            report["views"],
+            stats,
+            list(range(len(paths))),
+            lengths,
+            horizon,
+            "Flow",
+            width=width,
+            height=height,
+            observation_name=["qpos"],
+            data_aug=data_aug and split == "train",
+            frame_store_dir=frame_store_dir,
+            frame_store_workers=frame_store_workers,
         )
         datasets[split] = Subset(dataset, range(int(dataset.cumulative_len[-1])))
     return datasets["train"], datasets.get("val"), stats

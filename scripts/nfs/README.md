@@ -40,3 +40,20 @@ export PYTHONPATH="$CODE/src" RTC_CACHE_PATH="$R/runtime/ppu-rtc"
 项目 verification/flash-flow-{cpu,ppu}.json 保存单批结果，verification/flash-joint-audit.csv 保存全量数值审计。
 
 历史发布版 `flash-flow-v1` 保留原有训练和验证划分。两个版本均使用同一批派生回合。上游 README 的 ARX 训练和实机启动示例对应 L5 系列；此处是双 Franka FR3 的离线数据入口。
+
+## 正式训练
+
+在阿里云 PPU 的项目根目录运行以下命令。每次使用新的输出目录。
+
+```bash
+cd /mnt/nas/gmg/NFS/aloha_posttrain
+source /usr/local/PPU_SDK/envsetup.sh
+export UMD_PLATFORM_TYPE=1 HGGC_DRIVER_CANDIDATE=UMD
+export RTC_CACHE_PATH="$PWD/runtime/ppu-rtc" PYTHONPATH="$PWD/code/flash-aloha/src"
+runtime/flash-venv/bin/python -u code/flash-aloha/scripts/nfs/train_flow.py \
+  --output "$PWD/checkpoints/windup-car-flow-001"
+```
+
+入口默认读取 flash-flow-v2 的训练清单和冻结统计量，要求发布版只有 train 分区。它调用原生 train_bc，并使用上游 src/config/training/bimanual_flow.yaml 的独立 ResNet18 相机编码器、ImageNet 初始化、三层 U-Net、RTC、图像增强、批量大小和学习率。FR3 使用 30 Hz、16 维关节状态和绝对动作、40 步窗口、三个 160×96 视角。训练使用单张卡和 BF16，关闭编译和在线日志；本地终端会打印训练损失。首次运行会缓存视觉权重与预处理帧。
+
+默认执行 100000 次参数更新，batch size 为 128。可用 `--updates`、`--batch-size` 和 `--workers` 调整。输出目录内的 config.pkl、dataset_stats.pkl 和 policy_last.ckpt 共同描述训练后的策略；optimizer_last.ckpt 保存优化器状态。无验证集时以上游最终权重作为训练结果。
