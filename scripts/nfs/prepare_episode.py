@@ -18,15 +18,16 @@ VIEWS = {
 }
 
 
-def prepare(project, uid, output):
+def prepare(project, uid, output, review_path=None):
     release = project / "releases/v2"
     (row,) = [
         r
         for r in map(json.loads, (release / "episodes.jsonl").read_text().splitlines())
         if r["episode_uid"] == uid
     ]
+    review_path = review_path or project / "reviews/v1.jsonl"
     reviews = list(
-        map(json.loads, (project / "reviews/v1.jsonl").read_text().splitlines())
+        map(json.loads, review_path.read_text().splitlines())
     )
     decisions = [r["decision"] for r in reviews if r["episode_uid"] == uid]
     if decisions != ["candidate_success_demo"]:
@@ -166,5 +167,6 @@ if __name__ == "__main__":
     p.add_argument("project", type=Path)
     p.add_argument("uid")
     p.add_argument("output", type=Path)
+    p.add_argument("--reviews", type=Path, help="Versioned task-review JSONL")
     a = p.parse_args()
-    prepare(a.project, a.uid, a.output)
+    prepare(a.project, a.uid, a.output, a.reviews)

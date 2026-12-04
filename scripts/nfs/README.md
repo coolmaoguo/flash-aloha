@@ -7,7 +7,7 @@ R="$PWD"
 P="$R/runtime/flash-venv/bin/python"
 CODE="$R/code/flash-aloha"
 export PYTHONPATH="$CODE/src"
-UID_NFS=ffc063b96c9a49b183ae7c50ffbbd7df
+: "${UID_NFS:?请指定已审核的回合 UUID}"
 # 首次导出；已生成时从下一行的读取验收继续。
 "$P" "$CODE/scripts/nfs/prepare_episode.py" "$R" "$UID_NFS" "$R/derived/flash-joint-v1"
 "$P" "$CODE/scripts/nfs/smoke_flow.py" "$R/derived/flash-joint-v1/$UID_NFS"
@@ -27,3 +27,11 @@ export PYTHONPATH="$CODE/src" RTC_CACHE_PATH="$R/runtime/ppu-rtc"
 ```
 
 项目 verification/flash-flow-{cpu,ppu}.json 保存单批结果，verification/flash-joint-audit.csv 保存全量数值审计。
+
+批量导出时可用 `--reviews /path/to/reviews.jsonl` 指定该批复核版本。冻结版包含 train.jsonl、val.jsonl、仅用训练回合计算的 normalization.npz 和 verification.json。离线训练使用该版的固定划分和同一份统计量，在项目环境下检查两个真实批次：
+
+```bash
+"$P" "$CODE/scripts/nfs/load_release.py" "$R/releases/flash-flow-v1"
+```
+
+训练循环可调用 `load_release(path)` 取得两个原生 EpisodicDataset 和统计量，连接双 FR3 的 16 维 Flow。上游实体 ARX 任务 YAML 使用另一套机器人契约。
